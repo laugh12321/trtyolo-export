@@ -14,12 +14,12 @@
 
 ---
 
-🔧 `trtyolo-export` is the official ONNX conversion tool for the [TensorRT-YOLO](https://github.com/laugh12321/TensorRT-YOLO) project, providing a simple and user-friendly command-line interface to help you convert already-exported YOLO-family ONNX models into TensorRT-YOLO compatible outputs. The converted ONNX files have pre-registered the required TensorRT plugins (including official and custom plugins, supporting detection, segmentation, pose estimation, OBB, etc.), significantly improving model deployment efficiency.
+🔧 `trtyolo-export` is the official ONNX conversion tool for the [TensorRT-YOLO](https://github.com/laugh12321/TensorRT-YOLO) project, providing a simple and user-friendly command-line interface to help you convert already-exported YOLO-family ONNX models into TensorRT-YOLO compatible outputs. Converted graphs insert a single custom `EfficientNMS_TRT` plugin (version `"3"`), with `output_index` / `rotated` attributes selecting detect, pose/seg, and OBB behavior.
 
 ## ✨ Key Features
 
 - **Comprehensive Compatibility**: Supports exported ONNX models from YOLOv3 to YOLO26, as well as model families such as YOLO-World and YOLO-Master, covering object detection, instance segmentation, pose estimation, oriented object detection (OBB), and image classification. See [🖥️ Model Support List](#support-models) for details.
-- **Built-in Plugins**: The converted ONNX files have pre-integrated TensorRT official plugins and custom plugins, fully supporting multi-task scenarios such as detection, segmentation, pose estimation, and OBB, greatly simplifying the deployment process.
+- **Built-in Plugin**: Converted ONNX files insert custom `EfficientNMS_TRT` v3 (`plugin_version="3"`). Use `output_index=1` for pose/seg Gather paths and `rotated=1` for OBB. Always load `libcustom_plugins.so` when building the engine.
 - **Flexible Configuration**: Provides parameter options such as target opset conversion, threshold tuning, maximum detections, and optional `onnxslim` simplification to meet different deployment requirements.
 - **One-Click Conversion**: A concise and intuitive command-line interface with automatic model structure detection, no complex configuration required.
 
@@ -115,7 +115,7 @@ The `trtyolo-export` command supports the following parameters:
 >
 > If `-o/--output` points to the same file as `-i/--input`, the tool will emit a warning and automatically rename the output to `*-trtyolo.onnx` to avoid overwriting the source model.
 >
-> Official repositories such as [YOLOv6](https://github.com/meituan/YOLOv6/tree/main/deploy/ONNX#tensorrt-backend-tensorrt-version-800), [YOLOv7](https://github.com/WongKinYiu/yolov7#export), and [YOLOv9](https://github.com/WongKinYiu/yolov9/issues/130#issue-2162045461) already provide ONNX export functionality with EfficientNMS plugins. If the official output already matches your deployment requirement, an additional conversion step may be unnecessary.
+> Official YOLOv6 / YOLOv7 / YOLOv9 ONNX exports that embed NVIDIA `EfficientNMS_TRT` v1 are **not** compatible with TensorRT-YOLO. Run `trtyolo-export` so the graph uses custom `EfficientNMS_TRT` v3 (`plugin_version="3"`). Otherwise the ONNX parser binds the node to NVIDIA's built-in v1 plugin.
 
 ## 📝 Usage Examples
 
@@ -147,24 +147,19 @@ trtyolo-export -i yolo11n-pose.onnx -o yolo11n-pose.onnx
 The converted ONNX model can be further built into a TensorRT engine using the `trtexec` tool for optimal inference performance:
 
 ```bash
-# Static batch
-trtexec --onnx=model.onnx --saveEngine=model.engine --fp16
+# Models with EfficientNMS_TRT v3 (detect, pose, seg, obb) must load custom_plugins
+trtexec --onnx=model.onnx --saveEngine=model.engine --fp16 --staticPlugins=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so --setPluginsToSerialize=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so
 
 # Dynamic batch
-trtexec --onnx=model.onnx --saveEngine=model.engine --minShapes=images:1x3x640x640 --optShapes=images:4x3x640x640 --maxShapes=images:8x3x640x640 --fp16
+trtexec --onnx=model.onnx --saveEngine=model.engine --minShapes=images:1x3x640x640 --optShapes=images:4x3x640x640 --maxShapes=images:8x3x640x640 --fp16 --staticPlugins=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so --setPluginsToSerialize=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so
 
-# ! Note: For segmentation, pose estimation, and OBB models, you need to specify staticPlugins and setPluginsToSerialize parameters to ensure correct loading of custom plugins compiled by the project
-
-# YOLOv8-OBB static batch
-trtexec --onnx=yolov8n-obb.onnx --saveEngine=yolov8n-obb.engine --fp16 --staticPlugins=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so --setPluginsToSerialize=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so
-
-# YOLO11-OBB dynamic batch
+# Windows DLL
 trtexec --onnx=yolo11n-obb.onnx --saveEngine=yolo11n-obb.engine --fp16 --minShapes=images:1x3x640x640 --optShapes=images:4x3x640x640 --maxShapes=images:8x3x640x640 --staticPlugins=/your/tensorrt-yolo/install/dir/lib/custom_plugins.dll --setPluginsToSerialize=/your/tensorrt-yolo/install/dir/lib/custom_plugins.dll
 ```
 
 ## 📊 Conversion Structure
 
-The converted ONNX model structure is optimized for TensorRT inference and integrates corresponding plugins (official and custom). The model structures for different task types are as follows:
+The converted ONNX model structure is optimized for TensorRT inference and inserts custom `EfficientNMS_TRT` v3 (`output_index` / `rotated` select pose/seg Gather and OBB). The model structures for different task types are as follows:
 
 <div>
   <p>
@@ -210,7 +205,7 @@ The converted ONNX model structure is optimized for TensorRT inference and integ
 
 ### 1. Why do some models require referring to official export tutorials?
 
-Official repositories for models like YOLOv6, YOLOv7, and YOLOv9 already provide ONNX export functionality with EfficientNMS plugins. If those official ONNX files already satisfy your deployment requirements, you may not need an extra conversion step.
+Official YOLOv6 / YOLOv7 / YOLOv9 ONNX files that embed NVIDIA `EfficientNMS_TRT` v1 cannot be used as-is. Convert them with `trtyolo-export` so the node is custom `EfficientNMS_TRT` v3 (`plugin_version="3"`).
 
 ### 2. Which conversion parameters should be adjusted first?
 

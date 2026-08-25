@@ -236,6 +236,8 @@ def rewrite_onnx(
                     score_thresh=config.score_thresh,
                     iou_thresh=config.iou_thresh,
                     plugin_op=result.plugin_op,
+                    output_index=result.output_index,
+                    rotated=result.rotated,
                 )
 
             save_onnx_graph(

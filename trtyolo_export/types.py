@@ -58,3 +58,5 @@ class RewriteResult:
 
     handler_name: str
     plugin_op: Optional[str]
+    output_index: bool = False
+    rotated: bool = False

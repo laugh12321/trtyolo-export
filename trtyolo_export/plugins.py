@@ -35,11 +35,12 @@ def append_trt_nms_plugin(
     score_thresh: float,
     iou_thresh: float,
     plugin_op: str,
+    output_index: bool = False,
+    rotated: bool = False,
 ) -> None:
     """Append a TensorRT NMS plugin and replace graph outputs."""
-    is_rotated = plugin_op == "EfficientRotatedNMS_TRT"
-    is_idx = plugin_op == "EfficientIdxNMS_TRT"
-    box_dim = 5 if is_rotated else 4
+    is_idx = output_index
+    box_dim = 5 if rotated else 4
 
     nms_inputs = list(onnx_graph.outputs)
     kpts_input = None
@@ -49,7 +50,7 @@ def append_trt_nms_plugin(
     if is_idx:
         if len(nms_inputs) < 3:
             raise ValueError(
-                "EfficientIdxNMS_TRT requires [boxes, scores, kpts] or "
+                "output_index=True requires [boxes, scores, kpts] or "
                 "[boxes, scores, mask_coeffs, mask_protos]"
             )
         if len(nms_inputs) >= 4:
@@ -93,7 +94,7 @@ def append_trt_nms_plugin(
         )
 
     attrs = OrderedDict(
-        plugin_version="1",
+        plugin_version="3",
         background_class=-1,
         max_output_boxes=max_dets,
         score_threshold=score_thresh,
@@ -101,11 +102,13 @@ def append_trt_nms_plugin(
         score_activation=False,
         class_agnostic=False,
         box_coding=True,
+        output_index=bool(output_index),
+        rotated=bool(rotated),
     )
 
     onnx_graph.layer(
-        op=plugin_op,
-        name=plugin_op,
+        op="EfficientNMS_TRT",
+        name="EfficientNMS_TRT",
         inputs=nms_inputs,
         outputs=op_outputs,
         attrs=attrs,

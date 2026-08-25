@@ -14,12 +14,12 @@
 
 ---
 
-🔧 `trtyolo-export` 是 [TensorRT-YOLO](https://github.com/laugh12321/TensorRT-YOLO) 项目的官方 ONNX 转换工具，提供简单易用的命令行界面，帮助您将已经导出的 YOLO 系列 ONNX 模型转换为兼容 TensorRT-YOLO 推理的输出结构。转换后的 ONNX 文件已预先注册所需 TensorRT 插件（包括官方插件和自定义插件，支持检测、分割、姿态估计、OBB 等任务），大幅提升模型部署效率。
+🔧 `trtyolo-export` 是 [TensorRT-YOLO](https://github.com/laugh12321/TensorRT-YOLO) 项目的官方 ONNX 转换工具，提供简单易用的命令行界面，帮助您将已经导出的 YOLO 系列 ONNX 模型转换为兼容 TensorRT-YOLO 推理的输出结构。转换后的图会插入统一的自定义 `EfficientNMS_TRT` 插件（version `"3"`），用 `output_index` / `rotated` 属性区分 detect、pose/seg 与 OBB。
 
 ## ✨ 主要特性
 
 - **全面兼容**：支持 YOLOv3 至 YOLO26，以及 YOLO-World、YOLO-Master 等多种模型家族导出的 ONNX 模型，覆盖目标检测、实例分割、姿态估计、旋转框检测、图像分类等任务类型，详见 [🖥️ 模型支持列表](#support-models)
-- **插件内置**：转换后的 ONNX 文件已预先集成 TensorRT 官方插件与自定义插件，全面支持检测、分割、姿态估计、OBB 等多任务场景，大幅简化部署流程
+- **插件内置**：转换后的 ONNX 会插入自定义 `EfficientNMS_TRT` v3（`plugin_version="3"`）。pose/seg 使用 `output_index=1` 做 Gather，OBB 使用 `rotated=1`。构建 engine 时必须加载 `libcustom_plugins.so`。
 - **灵活配置**：提供目标 opset 转换、阈值调节、最大检测数以及可选 `onnxslim` 简化等参数，满足不同部署场景需求
 - **一键转换**：命令行界面简洁直观，并支持自动识别模型结构，无需复杂配置
 
@@ -115,7 +115,7 @@ python -c "import trtyolo_export; print(trtyolo_export.__version__)"
 >
 > 如果 `-o/--output` 与 `-i/--input` 指向同一个文件，工具会输出一条 warning 日志，并自动将输出文件改名为 `*-trtyolo.onnx`，以避免覆写源模型。
 >
-> 官方仓库如 [YOLOv6](https://github.com/meituan/YOLOv6/tree/main/deploy/ONNX#tensorrt-backend-tensorrt-version-800)、[YOLOv7](https://github.com/WongKinYiu/yolov7#export)、[YOLOv9](https://github.com/WongKinYiu/yolov9/issues/130#issue-2162045461) 已经提供了带有 EfficientNMS 插件的 ONNX 导出功能。如果官方导出结果已经满足您的部署需求，通常不需要额外转换。
+> 官方 YOLOv6 / YOLOv7 / YOLOv9 导出里的 NVIDIA `EfficientNMS_TRT` v1 **不能**直接用于 TensorRT-YOLO。请用 `trtyolo-export` 写出自定义 `EfficientNMS_TRT` v3（`plugin_version="3"`），否则 ONNX parser 会绑到 NVIDIA 内置 v1。
 
 ## 📝 使用示例
 
@@ -147,24 +147,19 @@ trtyolo-export -i yolo11n-pose.onnx -o yolo11n-pose.onnx
 转换后的 ONNX 模型可以通过 `trtexec` 工具进一步构建为 TensorRT 引擎，以获得最佳推理性能：
 
 ```bash
-# 静态 batch
-trtexec --onnx=model.onnx --saveEngine=model.engine --fp16
+# 带 EfficientNMS_TRT v3 的模型（detect / pose / seg / obb）都必须加载 custom_plugins
+trtexec --onnx=model.onnx --saveEngine=model.engine --fp16 --staticPlugins=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so --setPluginsToSerialize=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so
 
 # 动态 batch
-trtexec --onnx=model.onnx --saveEngine=model.engine --minShapes=images:1x3x640x640 --optShapes=images:4x3x640x640 --maxShapes=images:8x3x640x640 --fp16
+trtexec --onnx=model.onnx --saveEngine=model.engine --minShapes=images:1x3x640x640 --optShapes=images:4x3x640x640 --maxShapes=images:8x3x640x640 --fp16 --staticPlugins=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so --setPluginsToSerialize=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so
 
-# ! 注意：分割、姿态估计、OBB 模型需要指定 staticPlugins 与 setPluginsToSerialize 参数，以确保项目编译的自定义插件正确加载
-
-# YOLOv8-OBB 静态 batch
-trtexec --onnx=yolov8n-obb.onnx --saveEngine=yolov8n-obb.engine --fp16 --staticPlugins=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so --setPluginsToSerialize=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so
-
-# YOLO11-OBB 动态 batch
+# Windows DLL
 trtexec --onnx=yolo11n-obb.onnx --saveEngine=yolo11n-obb.engine --fp16 --minShapes=images:1x3x640x640 --optShapes=images:4x3x640x640 --maxShapes=images:8x3x640x640 --staticPlugins=/your/tensorrt-yolo/install/dir/lib/custom_plugins.dll --setPluginsToSerialize=/your/tensorrt-yolo/install/dir/lib/custom_plugins.dll
 ```
 
 ## 📊 转换结构
 
-转换后的 ONNX 模型结构针对 TensorRT 推理进行了优化，并集成了相应插件（官方插件和自定义插件）。不同任务类型的模型结构如下：
+转换后的 ONNX 模型结构针对 TensorRT 推理进行了优化，并插入自定义 `EfficientNMS_TRT` v3（`output_index` / `rotated` 分别用于 pose/seg Gather 与 OBB）。不同任务类型的模型结构如下：
 
 <div>
   <p>
@@ -209,7 +204,7 @@ trtexec --onnx=yolo11n-obb.onnx --saveEngine=yolo11n-obb.engine --fp16 --minShap
 
 ### 1. 为什么有些模型需要参考官方导出教程？
 
-YOLOv6、YOLOv7、YOLOv9 等模型的官方仓库已经提供了带有 EfficientNMS 插件的 ONNX 导出功能。如果官方导出结果已经满足部署需求，通常不需要额外执行转换步骤。
+官方 YOLOv6 / YOLOv7 / YOLOv9 导出的 NVIDIA `EfficientNMS_TRT` v1 不能直接使用。请用 `trtyolo-export` 转成自定义 `EfficientNMS_TRT` v3（`plugin_version="3"`）。
 
 ### 2. 哪些转换参数最值得优先调整？
 
