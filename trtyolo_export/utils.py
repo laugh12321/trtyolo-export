@@ -81,7 +81,16 @@ def slice_axis_range(
     out_name: str,
 ) -> gs.Variable:
     """Slice a tensor on a single axis [start, end)."""
-    out = gs.Variable(name=out_name, dtype=input_tensor.dtype)
+    out_shape = None
+    in_shape = input_tensor.shape
+    if in_shape is not None:
+        out_shape = list(in_shape)
+        if 0 <= axis < len(out_shape):
+            out_shape[axis] = end - start
+
+    out = gs.Variable(
+        name=out_name, dtype=input_tensor.dtype, shape=out_shape
+    )
     onnx_graph.layer(
         op="Slice",
         name=name,

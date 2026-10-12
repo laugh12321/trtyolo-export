@@ -18,14 +18,15 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from typing import Optional
 
-import numpy as np
-import onnx_graphsurgeon as gs
-
+from ..plugins import (
+    append_segment_mask_outputs,
+    ensure_mask_coeffs_bnm,
+    resolve_mask_spatial_dims,
+)
 from ..types import GraphContext, MatchResult, RewriteResult
-from ..utils import get_static_dim, make_const_int64
+from ..utils import get_static_dim
 from .handler_base import BaseHandler
 from .handler_common import (
     build_nms_free_common_outputs,
@@ -118,150 +119,23 @@ class NmsFreeSegmentHandler(BaseHandler):
             score_thresh=ctx.score_thresh,
         )
 
-        mask_coeffs_bnm = mask_coeffs
-        coeff_dim_axis2 = get_static_dim(mask_coeffs.shape, 2)
-        coeff_dim_axis1 = get_static_dim(mask_coeffs.shape, 1)
-        if coeff_dim_axis2 != mask_dim and coeff_dim_axis1 == mask_dim:
-            mask_coeffs_bnm = gs.Variable(
-                name="mask_coeffs_bnm", dtype=mask_coeffs.dtype
-            )
-            ctx.graph.layer(
-                op="Transpose",
-                name="TransposeMaskCoeffNMSFree",
-                inputs=[mask_coeffs],
-                outputs=[mask_coeffs_bnm],
-                attrs=OrderedDict(perm=[0, 2, 1]),
-            )
+        mask_h, mask_w = resolve_mask_spatial_dims(mask_protos, ctx.graph)
 
-        det_boxes_flat = gs.Variable(
-            name="det_boxes_flat", dtype=boxes_out.dtype
+        mask_coeffs_bnm = ensure_mask_coeffs_bnm(
+            ctx.graph, mask_coeffs, mask_dim, name_suffix="NMSFree"
         )
-        ctx.graph.layer(
-            op="Reshape",
-            name="ReshapeDetBoxesFlat",
-            inputs=[
-                boxes_out,
-                make_const_int64("det_boxes_flat_shape", [-1, 4]),
-            ],
-            outputs=[det_boxes_flat],
-        )
-
-        batch_static = get_static_dim(boxes_out.shape, 0)
-        n_static = get_static_dim(boxes_out.shape, 1)
-        if batch_static is None or n_static is None:
-            raise ValueError(
-                "NMS-free segment requires static det_boxes shape for mask ops"
-            )
-
-        batch_indices = make_const_int64(
-            "det_batch_indices",
-            np.repeat(np.arange(batch_static), n_static).tolist(),
-        )
-
-        mask_h = get_static_dim(mask_protos.shape, 2)
-        mask_w = get_static_dim(mask_protos.shape, 3)
-        if mask_h is None or mask_w is None:
-            raise ValueError("Mask protos spatial dims are not available")
-
-        pooled_proto = gs.Variable(name="pooled_proto", dtype=mask_protos.dtype)
-        ctx.graph.layer(
-            op="ROIAlign_TRT",
-            name="ROIAlignMaskProtoNMSFree",
-            inputs=[mask_protos, det_boxes_flat, batch_indices],
-            outputs=[pooled_proto],
-            attrs=OrderedDict(
-                output_height=mask_h,
-                output_width=mask_w,
-                coordinate_transformation_mode=1,
-                mode=1,
-                sampling_ratio=0,
-                spatial_scale=0.25,
-            ),
-        )
-
-        selected_mc_flat = gs.Variable(
-            name="selected_mask_coeffs_flat", dtype=mask_coeffs_bnm.dtype
-        )
-        ctx.graph.layer(
-            op="Reshape",
-            name="ReshapeSelectedMaskCoeffNMSFree",
-            inputs=[
-                mask_coeffs_bnm,
-                make_const_int64("mask_coeffs_flat_shape", [-1, mask_dim]),
-            ],
-            outputs=[selected_mc_flat],
-        )
-
-        selected_mc_unsq = gs.Variable(
-            name="selected_mask_coeffs_unsq", dtype=mask_coeffs_bnm.dtype
-        )
-        ctx.graph.layer(
-            op="Unsqueeze",
-            name="UnsqueezeSelectedMaskCoeffNMSFree",
-            inputs=[
-                selected_mc_flat,
-                make_const_int64("mask_coeffs_unsq_axis", [1]),
-            ],
-            outputs=[selected_mc_unsq],
-        )
-
-        pooled_proto_flat = gs.Variable(
-            name="pooled_proto_flat", dtype=mask_protos.dtype
-        )
-        mask_hw = mask_h * mask_w
-        ctx.graph.layer(
-            op="Reshape",
-            name="ReshapePooledProtoNMSFree",
-            inputs=[
-                pooled_proto,
-                make_const_int64(
-                    "pooled_proto_flat_shape", [-1, mask_dim, mask_hw]
-                ),
-            ],
-            outputs=[pooled_proto_flat],
-        )
-
-        mask_logits = gs.Variable(
-            name="det_mask_logits", dtype=mask_protos.dtype
-        )
-        ctx.graph.layer(
-            op="MatMul",
-            name="MatMulMaskNMSFree",
-            inputs=[selected_mc_unsq, pooled_proto_flat],
-            outputs=[mask_logits],
-        )
-
-        mask_logits_sq = gs.Variable(
-            name="det_mask_logits_sq", dtype=mask_protos.dtype
-        )
-        ctx.graph.layer(
-            op="Squeeze",
-            name="SqueezeMaskLogitsNMSFree",
-            inputs=[mask_logits, make_const_int64("mask_logits_axis", [1])],
-            outputs=[mask_logits_sq],
-        )
-
-        mask_sigmoid = gs.Variable(
-            name="det_masks_sigmoid", dtype=mask_protos.dtype
-        )
-        ctx.graph.layer(
-            op="Sigmoid",
-            name="SigmoidDetMasksNMSFree",
-            inputs=[mask_logits_sq],
-            outputs=[mask_sigmoid],
-        )
-
-        det_masks = gs.Variable(name="det_masks", dtype=mask_protos.dtype)
-        ctx.graph.layer(
-            op="Reshape",
-            name="ReshapeDetMasksNMSFree",
-            inputs=[
-                mask_sigmoid,
-                make_const_int64(
-                    "det_masks_shape", [batch_static, n_static, mask_h, mask_w]
-                ),
-            ],
-            outputs=[det_masks],
+        det_masks = append_segment_mask_outputs(
+            ctx.graph,
+            boxes_out,
+            mask_coeffs_bnm,
+            mask_protos,
+            mask_dim,
+            mask_h,
+            mask_w,
+            name_suffix="NMSFree",
+            is_dynamic=ctx.model_info.is_dynamic,
+            batch_size=ctx.model_info.batch_size,
+            max_dets=get_static_dim(boxes_out.shape, 1),
         )
 
         ctx.graph.outputs = [

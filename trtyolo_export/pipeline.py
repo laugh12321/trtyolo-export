@@ -123,10 +123,6 @@ def _collect_matches(
     return matches
 
 
-def _segment_is_dynamic(ctx: GraphContext) -> bool:
-    return ctx.model_info.is_dynamic
-
-
 def _select_handlers_for_graph(
     ctx: GraphContext, handlers: Sequence[BaseHandler]
 ) -> List[Tuple[BaseHandler, MatchResult]]:
@@ -140,14 +136,6 @@ def _select_handlers_for_graph(
         if not matches:
             raise UnsupportedModelError(
                 "Two-output models must match a supported Segment pattern."
-            )
-        if _segment_is_dynamic(ctx):
-            logger.warning(
-                "Segment models do not support dynamic batch because "
-                "ROIAlign requires fixed values."
-            )
-            raise UnsupportedModelError(
-                "Only static-batch Segment models are supported."
             )
         return matches
 
