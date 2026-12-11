@@ -107,6 +107,7 @@ The `trtyolo-export` command supports the following parameters:
 | `--conf-thres` | Confidence threshold | 0.25 | Used by plugin-based and NMS-free postprocess outputs |
 | `--iou-thres` | IoU threshold | 0.45 | Used when appending TensorRT NMS plugins |
 | `-s, --simplify` | Run `onnxslim` after conversion | False | Slim the converted ONNX model after graph conversion |
+| `--pro` | Export for TensorRT-YOLO Pro (`EfficientNMS_TRT` v3) | False | Enable when targeting TensorRT-YOLO Pro; requires loading `custom_plugins` when building the TensorRT engine |
 
 </div>
 
@@ -116,6 +117,8 @@ The `trtyolo-export` command supports the following parameters:
 > If `-o/--output` points to the same file as `-i/--input`, the tool will emit a warning and automatically rename the output to `*-trtyolo.onnx` to avoid overwriting the source model.
 >
 > Official repositories such as [YOLOv6](https://github.com/meituan/YOLOv6/tree/main/deploy/ONNX#tensorrt-backend-tensorrt-version-800), [YOLOv7](https://github.com/WongKinYiu/yolov7#export), and [YOLOv9](https://github.com/WongKinYiu/yolov9/issues/130#issue-2162045461) already provide ONNX export functionality with EfficientNMS plugins. If the official output already matches your deployment requirement, an additional conversion step may be unnecessary.
+>
+> Segmentation models support dynamic batch export when input spatial dimensions (`imgsz`) are fixed. When `--pro` is enabled, Detect / Pose / Segment / OBB models emit custom `EfficientNMS_TRT` v3 (`plugin_version="3"`), which requires loading `libcustom_plugins.so` / `custom_plugins.dll` during engine construction; Classify and NMS-free models remain unchanged.
 
 ## 📝 Usage Examples
 

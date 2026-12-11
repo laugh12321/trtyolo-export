@@ -107,6 +107,7 @@ python -c "import trtyolo_export; print(trtyolo_export.__version__)"
 | `--conf-thres` | 置信度阈值 | 0.25 | 用于插件后处理和无 NMS 后处理输出 |
 | `--iou-thres` | IoU 阈值 | 0.45 | 用于追加 TensorRT NMS 插件时的重叠抑制 |
 | `-s, --simplify` | 转换后执行 `onnxslim` 简化 | False | 在图转换后压缩 ONNX 结构 |
+| `--pro` | 导出为 TensorRT-YOLO Pro 格式（`EfficientNMS_TRT` v3） | False | 面向 TensorRT-YOLO Pro 时开启；构建 TensorRT 引擎时需加载 `custom_plugins` |
 
 </div>
 
@@ -116,6 +117,8 @@ python -c "import trtyolo_export; print(trtyolo_export.__version__)"
 > 如果 `-o/--output` 与 `-i/--input` 指向同一个文件，工具会输出一条 warning 日志，并自动将输出文件改名为 `*-trtyolo.onnx`，以避免覆写源模型。
 >
 > 官方仓库如 [YOLOv6](https://github.com/meituan/YOLOv6/tree/main/deploy/ONNX#tensorrt-backend-tensorrt-version-800)、[YOLOv7](https://github.com/WongKinYiu/yolov7#export)、[YOLOv9](https://github.com/WongKinYiu/yolov9/issues/130#issue-2162045461) 已经提供了带有 EfficientNMS 插件的 ONNX 导出功能。如果官方导出结果已经满足您的部署需求，通常不需要额外转换。
+>
+> 分割模型在固定输入分辨率（`imgsz`）的前提下支持动态 batch 导出。开启 `--pro` 后，Detect / Pose / Segment / OBB 模型会统一写入自定义 `EfficientNMS_TRT` v3（`plugin_version="3"`），构建引擎时需加载 `libcustom_plugins.so` / `custom_plugins.dll`；Classify 与无 NMS 模型保持透传不变。
 
 ## 📝 使用示例
 

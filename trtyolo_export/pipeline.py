@@ -46,6 +46,7 @@ class RewriteConfig:
     simplify: bool = False
     infer_epochs: int = 2
     verbose: bool = True
+    pro: bool = False
 
 
 def _describe_handler(handler: BaseHandler) -> str:
@@ -123,10 +124,6 @@ def _collect_matches(
     return matches
 
 
-def _segment_is_dynamic(ctx: GraphContext) -> bool:
-    return ctx.model_info.is_dynamic
-
-
 def _select_handlers_for_graph(
     ctx: GraphContext, handlers: Sequence[BaseHandler]
 ) -> List[Tuple[BaseHandler, MatchResult]]:
@@ -140,14 +137,6 @@ def _select_handlers_for_graph(
         if not matches:
             raise UnsupportedModelError(
                 "Two-output models must match a supported Segment pattern."
-            )
-        if _segment_is_dynamic(ctx):
-            logger.warning(
-                "Segment models do not support dynamic batch because "
-                "ROIAlign requires fixed values."
-            )
-            raise UnsupportedModelError(
-                "Only static-batch Segment models are supported."
             )
         return matches
 
@@ -236,6 +225,9 @@ def rewrite_onnx(
                     score_thresh=config.score_thresh,
                     iou_thresh=config.iou_thresh,
                     plugin_op=result.plugin_op,
+                    output_index=result.output_index,
+                    rotated=result.rotated,
+                    pro=config.pro,
                 )
 
             save_onnx_graph(

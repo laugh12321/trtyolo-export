@@ -133,6 +133,15 @@ def normalize_output_path(input_path: str, output_path: str) -> Path:
     is_flag=True,
     help="Run onnxslim after conversion.",
 )
+@click.option(
+    "--pro",
+    is_flag=True,
+    default=False,
+    help=(
+        "Export for TensorRT-YOLO Pro using EfficientNMS_TRT v3 "
+        "(requires custom_plugins)."
+    ),
+)
 def main(
     verbose: bool,
     input_path: str,
@@ -142,6 +151,7 @@ def main(
     conf_thres: float,
     iou_thres: float,
     simplify: bool,
+    pro: bool,
 ) -> None:
     """CLI for the ONNX conversion pipeline used by TensorRT-YOLO."""
     from .log import configure_logging, logger
@@ -159,6 +169,7 @@ def main(
         iou_thresh=iou_thres,
         simplify=simplify,
         verbose=verbose,
+        pro=pro,
     )
 
     try:

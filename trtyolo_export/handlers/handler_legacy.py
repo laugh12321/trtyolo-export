@@ -137,7 +137,9 @@ class LegacyObbUltralyticsHandler(BaseHandler):
         scores_bcn = transpose_bnc_to_bcn(ctx.graph, sigmoid_in)
         ctx.graph.outputs = [rbox_bcn, scores_bcn]
         return RewriteResult(
-            handler_name=self.name, plugin_op="EfficientRotatedNMS_TRT"
+            handler_name=self.name,
+            plugin_op="EfficientNMS_TRT",
+            rotated=True,
         )
 
 
@@ -209,7 +211,9 @@ class LegacyPoseUltralyticsHandler(BaseHandler):
         scores_bcn = transpose_bnc_to_bcn(ctx.graph, sigmoid_in)
         ctx.graph.outputs = [boxes_bcn, scores_bcn, reshape_node.inputs[0]]
         return RewriteResult(
-            handler_name=self.name, plugin_op="EfficientIdxNMS_TRT"
+            handler_name=self.name,
+            plugin_op="EfficientNMS_TRT",
+            output_index=True,
         )
 
 
@@ -267,7 +271,9 @@ class UltralyticsSegmentHandler(BaseHandler):
         scores_bcn = transpose_bnc_to_bcn(ctx.graph, sigmoid_in)
         ctx.graph.outputs = [boxes_bcn, scores_bcn, mask_coeffs, mask_protos]
         return RewriteResult(
-            handler_name=self.name, plugin_op="EfficientIdxNMS_TRT"
+            handler_name=self.name,
+            plugin_op="EfficientNMS_TRT",
+            output_index=True,
         )
 
 
@@ -368,7 +374,9 @@ class LegacySegmentV3V5Handler(BaseHandler):
             mask_protos,
         ]
         return RewriteResult(
-            handler_name=self.name, plugin_op="EfficientIdxNMS_TRT"
+            handler_name=self.name,
+            plugin_op="EfficientNMS_TRT",
+            output_index=True,
         )
 
 
