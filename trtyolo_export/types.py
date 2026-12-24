@@ -42,6 +42,7 @@ class GraphContext:
     final_concat: gs.Node
     concat_output: gs.Variable
     mask_protos: Optional[gs.Variable] = None
+    pro: bool = False
 
 
 @dataclass(frozen=True)

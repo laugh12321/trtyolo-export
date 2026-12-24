@@ -142,6 +142,76 @@ def resolve_mask_spatial_dims(
     )
 
 
+def resolve_spatial_scale(
+    mask_protos: gs.Variable, onnx_graph: gs.Graph
+) -> float:
+    """Compute proto-to-input spatial scale when static heights are known."""
+    proto_h = get_static_dim(mask_protos.shape, 2)
+    if proto_h is not None and proto_h > 0 and onnx_graph.inputs:
+        in_h = get_static_dim(onnx_graph.inputs[0].shape, 2)
+        if in_h is not None and in_h > 0:
+            return float(proto_h) / float(in_h)
+    return 0.25
+
+
+def append_pro_segment_mask_plugin(
+    onnx_graph: gs.Graph,
+    mask_protos: gs.Variable,
+    mask_coeffs: gs.Variable,
+    det_boxes: gs.Variable,
+    num_dets: gs.Variable,
+    det_indices: Optional[gs.Variable] = None,
+    *,
+    is_dynamic: bool = False,
+    batch_size: Optional[int] = None,
+    max_dets: Optional[int] = None,
+) -> gs.Variable:
+    """Emit a single EfficientMask_TRT node for --pro segment export."""
+    dets_out = max_dets if max_dets is not None else get_static_dim(det_boxes.shape, 1)
+    if is_dynamic:
+        batch_out: object = "batch"
+    elif batch_size is not None and batch_size > 0:
+        batch_out = batch_size
+    else:
+        batch_out = get_static_dim(det_boxes.shape, 0) or "batch"
+
+    mask_h = get_static_dim(mask_protos.shape, 2)
+    mask_w = get_static_dim(mask_protos.shape, 3)
+    if (mask_h is None or mask_w is None) and onnx_graph.inputs:
+        in_h = get_static_dim(onnx_graph.inputs[0].shape, 2)
+        in_w = get_static_dim(onnx_graph.inputs[0].shape, 3)
+        if mask_h is None and in_h is not None:
+            mask_h = in_h // 4
+        if mask_w is None and in_w is not None:
+            mask_w = in_w // 4
+
+    det_masks = gs.Variable(
+        name="det_masks",
+        dtype=TensorProto.FLOAT,
+        shape=[
+            batch_out,
+            dets_out if dets_out is not None else "dets",
+            mask_h if mask_h is not None else "mask_h",
+            mask_w if mask_w is not None else "mask_w",
+        ],
+    )
+    plugin_inputs = [mask_protos, mask_coeffs, det_boxes, num_dets]
+    if det_indices is not None:
+        plugin_inputs.append(det_indices)
+
+    onnx_graph.layer(
+        op="EfficientMask_TRT",
+        name="EfficientMask_TRT",
+        inputs=plugin_inputs,
+        outputs=[det_masks],
+        attrs=OrderedDict(
+            plugin_version="1",
+            spatial_scale=resolve_spatial_scale(mask_protos, onnx_graph),
+        ),
+    )
+    return det_masks
+
+
 def append_segment_mask_outputs(
     onnx_graph: gs.Graph,
     det_boxes: gs.Variable,
@@ -543,6 +613,31 @@ def append_trt_nms_plugin(
 
     if not is_idx:
         onnx_graph.outputs = op_outputs
+        return
+
+    if is_segment and pro:
+        if mask_coeffs is None or mask_protos is None:
+            raise ValueError(
+                "Segment NMS requires mask coeffs and protos outputs"
+            )
+        det_masks = append_pro_segment_mask_plugin(
+            onnx_graph,
+            mask_protos,
+            mask_coeffs,
+            op_outputs[1],
+            op_outputs[0],
+            op_outputs[-1],
+            is_dynamic=is_dynamic,
+            batch_size=batch_size,
+            max_dets=max_dets,
+        )
+        onnx_graph.outputs = [
+            op_outputs[0],
+            op_outputs[1],
+            op_outputs[2],
+            op_outputs[3],
+            det_masks,
+        ]
         return
 
     det_indices = op_outputs[-1]

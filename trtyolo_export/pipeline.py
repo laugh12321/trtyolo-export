@@ -70,7 +70,7 @@ def _describe_handler(handler: BaseHandler) -> str:
 
 
 def _build_context(
-    graph: gs.Graph, model_info, score_thresh: float
+    graph: gs.Graph, model_info, score_thresh: float, pro: bool = False
 ) -> GraphContext:
     final_concat = find_final_concat_node(graph)
 
@@ -104,6 +104,7 @@ def _build_context(
         final_concat=final_concat,
         concat_output=concat_output,
         mask_protos=mask_protos,
+        pro=pro,
     )
 
 
@@ -190,7 +191,9 @@ def rewrite_onnx(
     handlers = handlers or default_handlers()
 
     base_graph, model_info = load_onnx_graph(onnx_path)
-    base_ctx = _build_context(base_graph, model_info, config.score_thresh)
+    base_ctx = _build_context(
+        base_graph, model_info, config.score_thresh, pro=config.pro
+    )
 
     matches = _select_handlers_for_graph(base_ctx, handlers)
 
@@ -208,7 +211,9 @@ def rewrite_onnx(
             graph, info = base_graph, model_info
         else:
             graph, info = load_onnx_graph(onnx_path)
-        ctx = _build_context(graph, info, config.score_thresh)
+        ctx = _build_context(
+            graph, info, config.score_thresh, pro=config.pro
+        )
 
         try:
             result = handler.rewrite(ctx)
