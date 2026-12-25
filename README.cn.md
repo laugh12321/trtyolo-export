@@ -29,7 +29,7 @@
 ## 核心特性
 
 - **全面兼容**：支持 YOLOv3 至 YOLO26，以及 YOLO-World、YOLOE、YOLO-Master 等模型家族导出的 ONNX 图，覆盖检测、分割、姿态估计、旋转框与图像分类，详见[模型支持列表](#模型支持列表)。
-- **插件内置**：自动集成 TensorRT 官方与自定义 NMS 插件；添加 `--pro` 可导出面向 TensorRT-YOLO Pro 的 `EfficientNMS_TRT` v3 插件。
+- **插件内置**：自动集成 TensorRT 官方与自定义 NMS 插件；添加 `--pro` 可导出面向 TensorRT-YOLO Pro 的 `EfficientNMS_TRT` v3 插件（分割模型同时集成 `EfficientMask_TRT`）。
 - **动态 batch 支持**：覆盖各任务动态 batch 导出，分割模型在固定输入分辨率（`imgsz`）前提下同样支持动态 batch。
 - **简洁 CLI**：自动识别 ONNX 模型结构，支持目标 opset 转换、阈值与最大检测数配置及可选 `onnxslim` 简化。
 
@@ -68,7 +68,7 @@ python -c "import trtyolo_export; print(trtyolo_export.__version__)"
 # 转换一个基础 ONNX 模型（社区版）
 trtyolo-export -i yolov8s.onnx -o output/yolov8s-trtyolo.onnx
 
-# 导出为 TensorRT-YOLO Pro 格式（EfficientNMS_TRT v3）
+# 导出为 TensorRT-YOLO Pro 格式（EfficientNMS_TRT v3 / EfficientMask_TRT）
 trtyolo-export -i yolo11n.onnx -o output/yolo11n-pro.onnx --pro
 
 # 指定目标 opset 版本
@@ -106,7 +106,7 @@ trtexec --onnx=model.onnx --saveEngine=model.engine \
   --maxShapes=images:8x3x640x640 \
   --fp16
 
-# 社区版 Segment / Pose / OBB，或任何使用 --pro 导出的 NMS 模型
+# 社区版 Segment / Pose / OBB，或任何使用 --pro 导出的模型（含分割）
 # 需加载 TensorRT-YOLO 编译生成的 custom_plugins
 trtexec --onnx=yolov8n-obb.onnx --saveEngine=yolov8n-obb.engine --fp16 \
   --staticPlugins=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so \
@@ -152,14 +152,14 @@ pip install dist/*.whl
 | `--conf-thres` | 置信度阈值 | `0.25` | 用于插件后处理和无 NMS 后处理输出 |
 | `--iou-thres` | IoU 阈值 | `0.45` | 用于追加 TensorRT NMS 插件时的重叠抑制 |
 | `-s, --simplify` | 转换后执行 `onnxslim` 简化 | `False` | 在图转换后压缩 ONNX 结构 |
-| `--pro` | 导出为 TensorRT-YOLO Pro 格式（`EfficientNMS_TRT` v3） | `False` | 面向 TensorRT-YOLO Pro 时开启；构建引擎时需加载 `custom_plugins` |
+| `--pro` | 导出为 TensorRT-YOLO Pro 格式（`EfficientNMS_TRT` v3 / `EfficientMask_TRT`） | `False` | 面向 TensorRT-YOLO Pro 时开启；构建引擎时需加载 `custom_plugins` |
 
 </div>
 
 > [!NOTE]
 > - `trtyolo-export` 的输入必须是已导出的 ONNX 文件，不直接从 `.pt`、`.pth`、`.pdmodel` 或 `.pdiparams` 导出模型。
 > - 分割模型在固定输入分辨率（`imgsz`）的前提下支持动态 batch 导出。
-> - 开启 `--pro` 后，Detect / Pose / Segment / OBB 模型会统一写入自定义 `EfficientNMS_TRT` v3（`plugin_version="3"`），构建引擎时需加载 `libcustom_plugins.so` / `custom_plugins.dll`；Classify 与无 NMS 模型保持透传不变。
+> - 开启 `--pro` 后，Detect / Pose / Segment / OBB 模型会统一写入自定义 `EfficientNMS_TRT` v3（`plugin_version="3"`），Segment 模型（含无 NMS 分割模型）还会写入自定义 `EfficientMask_TRT`（`plugin_version="1"`），构建引擎时需加载 `libcustom_plugins.so` / `custom_plugins.dll`；Classify 与其余无 NMS 模型保持透传不变。
 > - 官方仓库如 [YOLOv6](https://github.com/meituan/YOLOv6/tree/main/deploy/ONNX#tensorrt-backend-tensorrt-version-800)、[YOLOv7](https://github.com/WongKinYiu/yolov7#export)、[YOLOv9](https://github.com/WongKinYiu/yolov9/issues/130#issue-2162045461) 已提供带 `EfficientNMS_TRT` v1 插件的导出方式；如官方结果已满足社区版部署需求，通常无需额外转换。
 
 ## 转换结构
@@ -224,7 +224,7 @@ YOLOv6、YOLOv7、YOLOv9 等官方仓库已提供带 EfficientNMS 插件的 ONNX
 - `--iou-thres`：控制追加 TensorRT NMS 插件时的重叠抑制强度。
 - `-s, --simplify`：执行 `onnxslim`；若下游工具链对模型较敏感，可先关闭重试。
 - `--opset`：仅在下游运行时要求特定 ONNX opset 版本时显式指定。
-- `--pro`：启用面向 TensorRT-YOLO Pro 的 `EfficientNMS_TRT` v3 插件。
+- `--pro`：启用面向 TensorRT-YOLO Pro 的 `EfficientNMS_TRT` v3 及分割模型 `EfficientMask_TRT` 插件。
 
 </details>
 

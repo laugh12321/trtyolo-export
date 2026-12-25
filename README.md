@@ -29,7 +29,7 @@
 ## Key features
 
 - **Broad model coverage**: supports exported ONNX graphs from YOLOv3 through YOLO26, plus YOLO-World, YOLOE, and YOLO-Master across Detect, Segment, Pose, OBB, and Classify. See [Model support list](#model-support-list).
-- **Pre-integrated TensorRT plugins**: attaches official and custom TensorRT NMS plugins automatically, with `--pro` selecting `EfficientNMS_TRT` v3 for TensorRT-YOLO Pro.
+- **Pre-integrated TensorRT plugins**: attaches official and custom TensorRT NMS plugins automatically, with `--pro` selecting `EfficientNMS_TRT` v3 (and `EfficientMask_TRT` for Segment models) for TensorRT-YOLO Pro.
 - **Dynamic batch support**: supports dynamic-batch exports across tasks, including Segmentation models with fixed input spatial dimensions (`imgsz`).
 - **Simple CLI workflow**: automatically detects the graph pattern and offers target opset conversion, threshold tuning, max detections, and optional `onnxslim` simplification.
 
@@ -68,7 +68,7 @@ python -c "import trtyolo_export; print(trtyolo_export.__version__)"
 # Convert a standard ONNX model (Community Edition)
 trtyolo-export -i yolov8s.onnx -o output/yolov8s-trtyolo.onnx
 
-# Export for TensorRT-YOLO Pro (EfficientNMS_TRT v3)
+# Export for TensorRT-YOLO Pro (EfficientNMS_TRT v3 / EfficientMask_TRT)
 trtyolo-export -i yolo11n.onnx -o output/yolo11n-pro.onnx --pro
 
 # Convert with a target opset
@@ -106,7 +106,7 @@ trtexec --onnx=model.onnx --saveEngine=model.engine \
   --maxShapes=images:8x3x640x640 \
   --fp16
 
-# Segment / Pose / OBB (Community) or any NMS model exported with --pro
+# Segment / Pose / OBB (Community) or any model exported with --pro (including Segment)
 # Requires loading custom_plugins compiled by TensorRT-YOLO
 trtexec --onnx=yolov8n-obb.onnx --saveEngine=yolov8n-obb.engine --fp16 \
   --staticPlugins=/your/tensorrt-yolo/install/dir/lib/libcustom_plugins.so \
@@ -152,14 +152,14 @@ pip install dist/*.whl
 | `--conf-thres` | Confidence threshold | `0.25` | Used by plugin-based and NMS-free outputs |
 | `--iou-thres` | IoU threshold | `0.45` | Used when appending TensorRT NMS plugins |
 | `-s, --simplify` | Run `onnxslim` after conversion | `False` | Slim the converted ONNX graph |
-| `--pro` | Export for TensorRT-YOLO Pro (`EfficientNMS_TRT` v3) | `False` | Requires loading `custom_plugins` when building the engine |
+| `--pro` | Export for TensorRT-YOLO Pro (`EfficientNMS_TRT` v3 / `EfficientMask_TRT`) | `False` | Requires loading `custom_plugins` when building the engine |
 
 </div>
 
 > [!NOTE]
 > - `trtyolo-export` only converts already-exported ONNX files; it does not export directly from `.pt`, `.pth`, `.pdmodel`, or `.pdiparams`.
 > - Segmentation models support dynamic-batch export when input spatial dimensions (`imgsz`) are fixed.
-> - With `--pro`, Detect / Pose / Segment / OBB models emit custom `EfficientNMS_TRT` v3 (`plugin_version="3"`), which requires `libcustom_plugins.so` / `custom_plugins.dll` during engine construction; Classify and NMS-free models pass through unchanged.
+> - With `--pro`, Detect / Pose / Segment / OBB models emit custom `EfficientNMS_TRT` v3 (`plugin_version="3"`), and Segment models (including NMS-free segment models) also emit custom `EfficientMask_TRT` (`plugin_version="1"`), both requiring `libcustom_plugins.so` / `custom_plugins.dll` during engine construction; Classify and other NMS-free models pass through unchanged.
 > - Official repositories such as [YOLOv6](https://github.com/meituan/YOLOv6/tree/main/deploy/ONNX#tensorrt-backend-tensorrt-version-800), [YOLOv7](https://github.com/WongKinYiu/yolov7#export), and [YOLOv9](https://github.com/WongKinYiu/yolov9/issues/130#issue-2162045461) already provide ONNX export with `EfficientNMS_TRT` v1 plugins. If those outputs already meet your Community Edition needs, an extra conversion step may be unnecessary.
 
 ## Conversion structure
@@ -224,7 +224,7 @@ Official repositories for YOLOv6, YOLOv7, and YOLOv9 already provide ONNX export
 - `--iou-thres`: controls overlap suppression when TensorRT NMS plugins are appended.
 - `-s, --simplify`: runs `onnxslim`; if your downstream toolchain is sensitive, retry without it.
 - `--opset`: only needed when your downstream runtime requires a specific ONNX opset version.
-- `--pro`: enables `EfficientNMS_TRT` v3 for TensorRT-YOLO Pro.
+- `--pro`: enables `EfficientNMS_TRT` v3 (and `EfficientMask_TRT` for Segment models) for TensorRT-YOLO Pro.
 
 </details>
 

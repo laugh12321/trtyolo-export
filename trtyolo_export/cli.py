@@ -138,8 +138,8 @@ def normalize_output_path(input_path: str, output_path: str) -> Path:
     is_flag=True,
     default=False,
     help=(
-        "Export for TensorRT-YOLO Pro using EfficientNMS_TRT v3 "
-        "(requires custom_plugins)."
+        "Export for TensorRT-YOLO Pro using EfficientNMS_TRT v3 and "
+        "EfficientMask_TRT (requires custom_plugins)."
     ),
 )
 def main(
